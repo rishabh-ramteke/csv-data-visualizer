@@ -1,0 +1,12 @@
+version: "3.9"
+
+services:
+  file_visualizer_dash:
+    build: .
+    image: file_visualizer       # Image name
+    container_name: file_visualizer_dash
+    ports:
+      - "8050:8050"              # Map container port to host
+    volumes:
+      - .:/app/file_visualizer_dash  # Mount local folder for live code updates
+    restart: always

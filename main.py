@@ -2,12 +2,6 @@
 Dash app: CSV/XLSX Visualizer with Server-Side Pagination
 Lets users upload CSV/XLSX, preview data in a paginated table,
 choose columns, and create simple charts (line, scatter, histogram, bar).
-
-Run:
-    pip install -r requirements.txt
-    python dash_csv_xlsx_visualizer.py
-
-Open http://127.0.0.1:8050
 """
 
 import base64
@@ -22,6 +16,7 @@ import plotly.express as px
 # ---------- App setup ----------
 app = dash.Dash(__name__, external_stylesheets=[dbc.themes.BOOTSTRAP])
 server = app.server
+
 
 # ---------- Helpers ----------
 
@@ -39,6 +34,7 @@ def parse_contents(contents, filename):
         return None, f'Error parsing file: {e}'
 
     return df, None
+
 
 # ---------- Layout ----------
 app.layout = dbc.Container(
@@ -83,10 +79,10 @@ app.layout = dbc.Container(
                         dcc.Dropdown(
                             id='chart-type',
                             options=[
-                                {'label':'Line', 'value':'line'},
-                                {'label':'Scatter', 'value':'scatter'},
-                                {'label':'Bar', 'value':'bar'},
-                                {'label':'Histogram', 'value':'hist'},
+                                {'label': 'Line', 'value': 'line'},
+                                {'label': 'Scatter', 'value': 'scatter'},
+                                {'label': 'Bar', 'value': 'bar'},
+                                {'label': 'Histogram', 'value': 'hist'},
                             ],
                             value='line'
                         ),
@@ -116,6 +112,7 @@ app.layout = dbc.Container(
     ],
     fluid=True,
 )
+
 
 # ---------- Callbacks ----------
 
@@ -240,4 +237,4 @@ def create_graph(chart_type, x_col, y_col, store_json):
 
 # ---------- Run ----------
 if __name__ == '__main__':
-    app.run(debug=True)
+    app.run(host="0.0.0.0", port=8050, debug=True)
