@@ -1,7 +1,10 @@
+### main.py
 """
-Dash app: CSV/XLSX Visualizer with Server-Side Pagination
-Lets users upload CSV/XLSX, preview data in a paginated table,
-choose columns, and create simple charts (line, scatter, histogram, bar).
+Dash app: CSV/XLSX Visualizer with Dash Ag-Grid
+- Allows only CSV/XLSX uploads
+- Restricts file size to 5 MB
+- Preview data in Ag-Grid
+- Create simple charts (line, scatter, histogram, bar)
 """
 
 import base64
@@ -9,29 +12,39 @@ import io
 import pandas as pd
 
 import dash
-from dash import dcc, html, Input, Output, State, dash_table
+from dash import dcc, html, Input, Output, State
 import dash_bootstrap_components as dbc
+import dash_ag_grid as dag
 import plotly.express as px
 
 # ---------- App setup ----------
 app = dash.Dash(__name__, external_stylesheets=[dbc.themes.BOOTSTRAP])
+app.title = "Data Visualizer"
 server = app.server
+
+MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB in bytes
 
 
 # ---------- Helpers ----------
-
 def parse_contents(contents, filename):
     content_type, content_string = contents.split(',')
     decoded = base64.b64decode(content_string)
+
+    # File size check
+    if len(decoded) > MAX_FILE_SIZE:
+        return None, f"File too large ({len(decoded)/1024/1024:.2f} MB). Max allowed size is 5 MB."
+
+    # File type check
+    if not filename.lower().endswith(('.csv', '.xls', '.xlsx')):
+        return None, "Unsupported file type. Upload only .csv or .xlsx files."
+
     try:
         if filename.lower().endswith('.csv'):
             df = pd.read_csv(io.StringIO(decoded.decode('utf-8')))
-        elif filename.lower().endswith(('.xls', '.xlsx')):
+        else:  # .xls or .xlsx
             df = pd.read_excel(io.BytesIO(decoded))
-        else:
-            return None, 'Unsupported file type. Upload .csv, .xls, or .xlsx.'
     except Exception as e:
-        return None, f'Error parsing file: {e}'
+        return None, f"Error parsing file: {e}"
 
     return df, None
 
@@ -54,14 +67,18 @@ app.layout = dbc.Container(
             [
                 dbc.Col(
                     [
-                        html.H6('Data Preview (paginated)'),
-                        dash_table.DataTable(
-                            id='data-table',
-                            page_current=0,
-                            page_size=20,
-                            page_action='custom',
-                            style_table={'overflowX': 'auto', 'maxHeight': '400px'},
-                            style_cell={'textAlign': 'left', 'minWidth': '100px', 'whiteSpace': 'normal'},
+                        html.H6('Data Preview'),
+                        dag.AgGrid(
+                            id="data-grid",
+                            columnDefs=[],
+                            rowData=[],
+                            defaultColDef={
+                                "resizable": True,
+                                "sortable": True,
+                                "filter": True,
+                            },
+                            dashGridOptions={"pagination": True, "paginationPageSize": 20},
+                            style={"height": "400px", "width": "100%"},
                         ),
                     ],
                     md=12,
@@ -115,21 +132,21 @@ app.layout = dbc.Container(
 
 
 # ---------- Callbacks ----------
-
 @app.callback(
     Output('file-info', 'children'),
     Output('stored-data', 'data'),
-    Output('data-table', 'columns'),
+    Output('data-grid', 'columnDefs'),
+    Output('data-grid', 'rowData'),
     Input('upload-data', 'contents'),
     State('upload-data', 'filename'),
 )
 def handle_upload(contents, filename):
     if contents is None:
-        return '', None, []
+        return '', None, [], []
 
     df, err = parse_contents(contents, filename)
     if err:
-        return dbc.Alert(err, color='danger'), None, []
+        return dbc.Alert(err, color='danger'), None, [], []
 
     # Store full dataframe as JSON
     try:
@@ -141,28 +158,10 @@ def handle_upload(contents, filename):
         html.Strong(filename), html.Span(f' — {df.shape[0]:,} rows × {df.shape[1]:,} columns')
     ])
 
-    columns = [{'name': c, 'id': c} for c in df.columns]
+    columnDefs = [{"headerName": c, "field": c} for c in df.columns]
+    rowData = df.to_dict("records")
 
-    return info, store, columns
-
-
-@app.callback(
-    Output('data-table', 'data'),
-    Input('data-table', 'page_current'),
-    Input('data-table', 'page_size'),
-    State('stored-data', 'data')
-)
-def update_table(page_current, page_size, store_json):
-    if not store_json:
-        return []
-    try:
-        df = pd.read_json(store_json, orient='split')
-    except Exception:
-        df = pd.read_csv(io.StringIO(store_json))
-
-    start = page_current * page_size
-    end = start + page_size
-    return df.iloc[start:end].to_dict('records')
+    return info, store, columnDefs, rowData
 
 
 @app.callback(
@@ -176,7 +175,6 @@ def update_columns(store_json):
 
     try:
         df = pd.read_json(store_json, orient='split')
-        # df = pd.read_json(io.StringIO(data), orient='split')
     except Exception:
         df = pd.read_csv(io.StringIO(store_json))
 
@@ -193,11 +191,12 @@ def update_columns(store_json):
 )
 def create_graph(chart_type, x_col, y_col, store_json):
     empty_fig = {
-        'data': [],
-        'layout': {'xaxis': {'visible': False}, 'yaxis': {'visible': False}, 'annotations': [
-            {'text': 'Upload a file and select columns to see a chart', 'xref': 'paper', 'yref': 'paper',
-             'showarrow': False, 'font': {'size': 14}}
-        ]}
+        'data': [], 'layout': {
+            'xaxis': {'visible': False}, 'yaxis': {'visible': False},
+            'annotations': [{'text': 'Upload a file and select columns to see a chart',
+                             'xref': 'paper', 'yref': 'paper',
+                             'showarrow': False, 'font': {'size': 14}}]
+        }
     }
 
     if not store_json:
@@ -237,4 +236,4 @@ def create_graph(chart_type, x_col, y_col, store_json):
 
 # ---------- Run ----------
 if __name__ == '__main__':
-    app.run(host="0.0.0.0", port=8050, debug=True)
+    app.run(host="0.0.0.0", port=8050, debug=False)

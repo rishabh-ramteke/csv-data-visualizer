@@ -3,3 +3,4 @@
 __pycache__/
 *.pyc
 *.pyo
+my_ec2_key.pem
